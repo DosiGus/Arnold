@@ -16,6 +16,8 @@
  * "set up" and are unaffected; see `OnboardingService.setupRequired`.
  */
 import type { McpServer } from "@modelcontextprotocol/server";
+import { BODY_CONSENT_REQUIRED_DE } from "../../shared/body-consent.js";
+import { failureText } from "../../shared/write-recovery.js";
 import type { OnboardingService } from "./service.js";
 
 /** Tools that show or write training data and need a set-up account. */
@@ -79,6 +81,12 @@ export const SETUP_AWAITS_FINISH_TEXT =
 export const GOAL_DURING_SETUP_TEXT =
   "SETUP_REQUIRED: Die Einrichtung läuft noch, deshalb wurde das Ziel nicht angelegt. Es jetzt mit update_onboarding_profile in training.added_goals speichern (bereits gemerkte Ziele mitschicken); Arnold legt es beim Abschluss der Einrichtung an. Dem Nutzer sagen, dass das Ziel vorgemerkt ist.";
 
+/** Calls that would store body weight, which needs the user's consent. */
+const storesBodyWeight = (name: string, input: unknown) =>
+  name === "log_body_weight" ||
+  (name === "create_training_goal" &&
+    (input as { kind?: unknown } | undefined)?.kind === "body_weight");
+
 type RegisterTool = (
   name: string,
   config: Record<string, unknown>,
@@ -124,6 +132,30 @@ export function gateUntilSetUp(
               code: "SETUP_REQUIRED",
               retryable: false,
               recovery: "finish_setup",
+            },
+          },
+        };
+      if (
+        storesBodyWeight(name, args[0]) &&
+        !(await onboarding.bodyDataAllowed(context))
+      )
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text" as const,
+              text: failureText(
+                "BODY_CONSENT_REQUIRED",
+                `${BODY_CONSENT_REQUIRED_DE} Es wurde nichts gespeichert.`,
+                "none",
+              ),
+            },
+          ],
+          _meta: {
+            arnold: {
+              code: "BODY_CONSENT_REQUIRED",
+              retryable: false,
+              recovery: "none",
             },
           },
         };

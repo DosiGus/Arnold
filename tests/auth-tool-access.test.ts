@@ -238,10 +238,14 @@ describe("the classification table", () => {
     expect(preview).toContain("show_arnold_onboarding");
     expect(preview).toContain("confirm_onboarding_plan");
     // The non-onboarding names finish the setup or read its draft (OBP-005);
-    // their credential is the same identity.
-    expect(preview.filter((tool) => !tool.includes("onboarding"))).toEqual([
+    // their credential is the same identity. The consent stands in the setup.
+    expect(
+      preview.filter((tool) => !tool.includes("onboarding")).sort(),
+    ).toEqual([
       "finish_arnold_setup",
       "get_exercise_alternatives",
+      "revoke_body_data_consent",
+      "set_body_data_consent",
     ]);
   });
 

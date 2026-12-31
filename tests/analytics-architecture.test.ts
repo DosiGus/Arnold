@@ -154,6 +154,7 @@ const BASE = ["shared/arnold-schema-v1"];
 const PLANNER_READS = [
   ...BASE,
   "shared/run-contract",
+  "shared/min-age",
   "shared/weekdays",
   "shared/mobility-catalog",
   "shared/exercise-starter-catalog",

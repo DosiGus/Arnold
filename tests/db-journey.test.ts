@@ -3,7 +3,7 @@
  * real token verification and the real Postgres. Two people use Arnold at the
  * same time; neither ever sees the other.
  */
-import { NOTICE } from "./helpers/health-notice";
+import { BODY_CONSENT, NOTICE } from "./helpers/health-notice";
 import { deleteConfirmation } from "../src/views/model/settings";
 import {
   afterAll,
@@ -310,6 +310,11 @@ async function setup(subject: string, person: Record<string, unknown> = {}) {
     (await call(subject, "show_arnold_onboarding", {})).structuredContent,
   );
   const claim = {};
+  if (Object.keys(person).length)
+    await call(subject, "set_body_data_consent", {
+      request_id: randomUUID(),
+      ...BODY_CONSENT,
+    });
   const profile = OnboardingResponseSchema.parse(
     (
       await call(subject, "update_onboarding_profile", {
@@ -1208,5 +1213,73 @@ describe("setup after interruptions", () => {
     expect(again.state?.plan?.plan_version_id).toBe(
       retry.state?.plan?.plan_version_id,
     );
+  });
+});
+
+describe("the consent to body data", () => {
+  it("gates weight entries and weight goals, and revoking deletes only the caller's", async () => {
+    const identities = new PostgresIdentityRepository(db);
+    const [ina, jon] = [`ina-${randomUUID()}`, `jon-${randomUUID()}`];
+    await setup(ina);
+    await setup(jon, { body_weight_kg: 90 });
+    const weigh = (subject: string, weight_kg: number) =>
+      call(subject, "log_body_weight", {
+        request_id: randomUUID(),
+        measured_on: "2026-10-29",
+        timezone: "Europe/Berlin",
+        weight_kg,
+      });
+    const aim = (subject: string) =>
+      call(subject, "create_training_goal", {
+        request_id: randomUUID(),
+        kind: "body_weight",
+        target_value: 75,
+      });
+    const consent = (subject: string, granted: boolean) =>
+      call(subject, "set_body_data_consent", {
+        request_id: randomUUID(),
+        ...BODY_CONSENT,
+        granted,
+      });
+    /** Rows of the caller, read past every service. */
+    const rows = async (subject: string) => {
+      const { user } = await identities.register(issuer, subject);
+      return db.asUser(user.user_id, async (c) => ({
+        weights: (await c.query("select 1 from arnold.body_weights")).rowCount,
+        goals: (await c.query("select 1 from arnold.goals")).rowCount,
+      }));
+    };
+
+    for (const refused of [await weigh(ina, 80), await aim(ina)]) {
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain(
+        "BODY_CONSENT_REQUIRED",
+      );
+    }
+    expect(await rows(ina)).toEqual({ weights: 0, goals: 0 });
+
+    expect((await consent(ina, true)).isError).toBeFalsy();
+    for (const subject of [ina, jon])
+      for (const stored of [await weigh(subject, 80), await aim(subject)])
+        expect(stored.isError, JSON.stringify(stored.content)).toBeFalsy();
+    // Another goal is no body data and stays.
+    const bench = await call(ina, "create_training_goal", {
+      request_id: randomUUID(),
+      kind: "exercise_reps",
+      exercise_id: "bench-press",
+      target_value: 12,
+    });
+    expect(bench.isError, JSON.stringify(bench.content)).toBeFalsy();
+    const before = await rows(jon);
+    expect(before.weights).toBeGreaterThan(0);
+
+    const revoked = await call(ina, "revoke_body_data_consent", {
+      request_id: randomUUID(),
+    });
+    expect(revoked.isError, JSON.stringify(revoked.content)).toBeFalsy();
+    expect(await rows(ina)).toEqual({ weights: 0, goals: 1 });
+    expect(await rows(jon)).toEqual(before);
+    expect((await weigh(ina, 80)).isError).toBe(true);
+    expect((await call(ina, "get_training_plan", {})).isError).toBeFalsy();
   });
 });

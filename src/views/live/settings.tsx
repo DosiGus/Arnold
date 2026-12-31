@@ -6,13 +6,27 @@ import { useCallback, useEffect, useState } from "react";
 import { DataLLM } from "skybridge/web";
 import { DeleteAccountPublicResponseSchema } from "../../shared/account-contract.js";
 import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
-import { PlanCardSchema } from "../../shared/onboarding-contract.js";
+import {
+  BODY_CONSENT_TEXT_VERSION,
+  hasBodyConsent,
+  statesBodyData,
+} from "../../shared/body-consent.js";
+import {
+  OnboardingResponseSchema,
+  OnboardingStateSchema,
+  PlanCardSchema,
+  type OnboardingState,
+} from "../../shared/onboarding-contract.js";
 import {
   ListGarminWatchesSchema,
   SetGarminHealthConsentResponseSchema,
   UnpairGarminWatchResponseSchema,
 } from "../../shared/watch-contract.js";
-import { ArnoldCallError, useArnoldTool } from "../arnold-client.js";
+import {
+  ArnoldCallError,
+  newRequestId,
+  useArnoldTool,
+} from "../arnold-client.js";
 import type { OnboardingView } from "../demo/model.js";
 import { cardProfileOf } from "../model/onboarding.js";
 import {
@@ -29,6 +43,7 @@ import {
   type DeleteConfirmation,
   type WatchStatus,
 } from "../model/settings.js";
+import { BodyConsentSettings } from "../onboarding/body-consent.js";
 import { SettingsScreen } from "../onboarding/screens.js";
 import {
   GARMIN_STORE_URL,
@@ -398,6 +413,60 @@ export function HealthConsent({
   );
 }
 
+/** The consent to body data: give it, or end it and delete the answers. */
+function BodyConsentBox({ onChanged }: { onChanged: () => void }) {
+  const read = useArnoldTool("get_onboarding_state", OnboardingStateSchema);
+  const set = useArnoldTool("set_body_data_consent", OnboardingResponseSchema);
+  const [state, setState] = useState<OnboardingState | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { call } = read;
+  useEffect(() => {
+    call()
+      .then(setState)
+      .catch(() => setUnavailable(true));
+  }, [call]);
+  if (unavailable)
+    return (
+      <span className="text-sm text-secondary">
+        Die Einwilligung lässt sich hier gerade nicht anzeigen.
+      </span>
+    );
+  if (!state)
+    return <span className="text-sm text-secondary">Wird geladen …</span>;
+  const { person } = state.session.profile;
+  return (
+    <BodyConsentSettings
+      granted={hasBodyConsent(person)}
+      stored={statesBodyData(person)}
+      pending={set.pending}
+      done={done}
+      error={error}
+      onChange={async (granted) => {
+        setError(null);
+        setDone(null);
+        try {
+          const answer = await set.call({
+            request_id: newRequestId(),
+            granted,
+            ...(granted ? { text_version: BODY_CONSENT_TEXT_VERSION } : {}),
+          });
+          if (answer.state) setState(answer.state);
+          setDone(
+            granted
+              ? "Einwilligung erteilt. Deine Körperangaben machst du unter „Angaben ändern“."
+              : "Einwilligung widerrufen. Deine Körperangaben sind gelöscht.",
+          );
+          onChanged();
+        } catch (e) {
+          setError(errorText(e, "Das ließ sich nicht speichern."));
+        }
+      }}
+    />
+  );
+}
+
 /** Data box: delete the account in two steps with `delete_arnold_account`. */
 function DeleteBox() {
   const del = useArnoldTool(
@@ -509,7 +578,7 @@ export function LiveSettingsScreen({
   const { call } = useArnoldTool("get_plan_card", PlanCardSchema);
   const [live, setLive] = useState<OnboardingView>(view);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
+  const load = useCallback(() => {
     call()
       .then((card) => {
         if (card.profile)
@@ -517,8 +586,9 @@ export function LiveSettingsScreen({
       })
       .catch(() => setFailed(true));
   }, [call]);
+  useEffect(load, [load]);
   return (
-    <DataLLM content="Einstellungen-Karte: Profil, Garmin-Uhr, Einwilligung für Messwerte, Daten herunterladen oder löschen.">
+    <DataLLM content="Einstellungen-Karte: Profil, Garmin-Uhr, Einwilligungen für Körperangaben und Messwerte, Daten herunterladen oder löschen.">
       {failed && (
         <Alert
           color="warning"
@@ -531,6 +601,7 @@ export function LiveSettingsScreen({
         onBack={onBack}
         onEditProfile={onEditProfile}
         watchBox={<WatchBox delivery={watchDelivery} />}
+        bodyConsentBox={<BodyConsentBox onChanged={load} />}
         consentBox={<ConsentBox />}
         dataBox={
           <>

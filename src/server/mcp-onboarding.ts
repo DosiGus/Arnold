@@ -27,7 +27,9 @@ import {
   HEALTH_NOTICE_ADULT_DE,
   HEALTH_NOTICE_TEXT_DE,
   HEALTH_NOTICE_TEXT_VERSION,
+  TERMS_ACCEPTED_DE,
 } from "../shared/health-notice.js";
+import { MIN_AGE_YEARS } from "../shared/min-age.js";
 import {
   ExerciseAlternativesInputSchema,
   ExerciseAlternativesSchema,
@@ -338,13 +340,17 @@ function respond(payload: OnboardingResponse) {
  * the new route; the old route names none of it (4.10 Nr. 10).
  */
 const PROFILE_QUESTIONS_V2 =
-  " Pflicht ist außerdem die Bestätigung des Gesundheitshinweises: person.health_notice {acknowledge: true, text_version, adult_confirmed: true} erst speichern, nachdem der Nutzer den Hinweis ausdrücklich bestätigt hat (den Text „" +
-  HEALTH_NOTICE_TEXT_DE +
-  "“ und „" +
-  HEALTH_NOTICE_ADULT_DE +
-  "“ in der Fassung " +
+  " Pflicht, auch beim eigenen Plan: person.health_notice {acknowledge: true, text_version: " +
   HEALTH_NOTICE_TEXT_VERSION +
-  " dem Nutzer vorlesen oder zeigen; die Zeit setzt der Server, nie raten oder selbst bestätigen); eine neue Textversion verlangt eine neue Bestätigung. Unter 18 Jahren erstellt Arnold keinen Plan. Bei Kraft und Laufen einmal nach Sprüngen fragen (training.run.jumps: true nur nach Ja, sonst false). Freiwillig, nur wenn der Nutzer es nennt: Pause im Krafttraining (strength_background.last_training: current, lt3m, 3to12m, gt12m, never), Alltag (job), Obergrenze des langen Laufs in Minuten, nur 10 km/Halbmarathon (run.long_run_minutes_max, run.long_run_minutes_firm = feste Grenze statt Wunsch), Ort je Wochentag bei gemischtem Training (place_by_weekday, Schlüssel mon bis sun, Wert gym, home oder outdoor), bisherige Ausdauer in Minuten pro Woche beim Abnehmen (current_cardio_minutes_week), wechselnde Trainingstage (days_change_weekly), nur Maschinen (machines_only), Supersätze erlaubt (supersets_allowed), kurze Pausen (short_rests_by_choice), Cardio nach dem Krafttraining (cardio_finisher_wanted) und Sprunggelenk schonen (person.protect_areas ankle). Nur vorübergehend schonen: person.protect_areas_temp als Liste aus {area, set_local} (set_local = heutiges Datum des Nutzers, JJJJ-MM-TT); Arnold schont ihn dann 14 Tage, eine leere Liste hebt es früher auf. Kein Freitext, keine Beschwerden oder Diagnosen speichern; nach einer Woche zur ärztlichen Abklärung raten.";
+  ", adult_confirmed: true}, erst wenn der Nutzer diese drei Sätze kennt und ausdrücklich bestätigt (nie raten): „" +
+  HEALTH_NOTICE_TEXT_DE +
+  "“ „" +
+  HEALTH_NOTICE_ADULT_DE +
+  "“ „" +
+  TERMS_ACCEPTED_DE +
+  "“ Neue Version, neue Bestätigung. Unter " +
+  MIN_AGE_YEARS +
+  " Jahren kein Plan. Körperangaben (Alter, Geschlecht, Größe, Gewicht, Schonbereiche) nur mit person.body_consent; das gibt nur der Nutzer in der Karte, nie drängen. Bei Kraft und Laufen einmal nach Sprüngen fragen (training.run.jumps: true nur nach Ja, sonst false). Freiwillig, nur wenn der Nutzer es nennt: Pause im Krafttraining (strength_background.last_training: current, lt3m, 3to12m, gt12m, never), Alltag (job), Obergrenze des langen Laufs in Minuten, nur 10 km/Halbmarathon (run.long_run_minutes_max, run.long_run_minutes_firm = feste Grenze statt Wunsch), Ort je Wochentag bei gemischtem Training (place_by_weekday, Schlüssel mon bis sun, Wert gym, home oder outdoor), bisherige Ausdauer in Minuten pro Woche beim Abnehmen (current_cardio_minutes_week), wechselnde Trainingstage (days_change_weekly), nur Maschinen (machines_only), Supersätze erlaubt (supersets_allowed), kurze Pausen (short_rests_by_choice), Cardio nach dem Krafttraining (cardio_finisher_wanted) und Sprunggelenk schonen (person.protect_areas ankle). Nur vorübergehend schonen: person.protect_areas_temp als Liste aus {area, set_local} (set_local = heutiges Datum des Nutzers, JJJJ-MM-TT); Arnold schont ihn dann 14 Tage, eine leere Liste hebt es früher auf. Kein Freitext, keine Beschwerden oder Diagnosen speichern; nach einer Woche zur ärztlichen Abklärung raten.";
 
 /**
  * The proposal's description: only for the user's own plan. An
@@ -577,7 +583,7 @@ export function registerOnboardingTools(
     "show_arnold_onboarding",
     {
       description:
-        "Öffnet die Einrichtung von Arnold als interaktive Oberfläche. Aufrufen, wenn der Nutzer Arnold nutzen möchte und noch nicht eingerichtet ist, auch wenn er direkt trainieren will, oder wenn er seine Einrichtung fortsetzen möchte; die Einrichtung kommt vor den übrigen Arnold-Werkzeugen. Ohne `card` wird die Karte zum aktuellen Stand gezeigt (Wiederaufnahme); sie zeigt immer den Schritt, den der Server nennt. Ohne Argumente wird die offene Einrichtung des Kontos fortgesetzt oder eine neue begonnen; ist Arnold bereits eingerichtet, zeigt sie das an und es wird keine neue Einrichtung gestartet. Antworten kommen per Sprachnachricht, Chat oder Knopf; alles landet im selben Zustand. Erzählt der Nutzer frei, wird alles Erkannte in EINEM update_onboarding_profile-Aufruf gespeichert, danach diese Karte gezeigt und höchstens drei Fragen aus open_questions gestellt. Nicht Genanntes wird nie geraten. Der Weg ist arnold_plan. Optional nennt `card`, worum es gerade geht: person (Eckdaten: Alter, Größe, Gewicht, Geschlecht), modules (Krafttraining, Laufen und Mobility, frei wählbar, mindestens eins), checklist (was Arnold schon weiß und was noch fehlt), benchmarks (Richtwerte Kraft: bekannte Gewichte × Wiederholungen, optional), run_reference (Laufreferenz: beste oder letzte Zeit, nur mit dem Modul Laufen, optional), plan (Planvorschlag mit „Plan bestätigen“, „Neu erstellen“ und „Angaben ändern“; erst zeigen, wenn ein Plan-Entwurf vorliegt, und nicht erneut zeigen, solange sich nichts geändert hat: build_onboarding_plan öffnet sie selbst; Änderungen laufen per Sprache im Chat, also nach der Karte fragen, was geändert werden soll, und vom gespeicherten Wert ausgehen, nicht vom Wert im Chat), wearable (Garmin verbinden, erst nach bestätigtem Plan: die Uhr zeigt einen Code mit 8 Zeichen, den der Nutzer in die Karte eintippt, oder er verbindet sie später; die Uhr ist optional, nur Garmin, keine Einwilligung für Gesundheitsdaten abfragen; Code nie selbst raten oder aus dem Chat in ein Werkzeug übernehmen) und start (Arnold ist bereit, mit den Wegen zum nächsten Training, zum Dashboard und zu den Einstellungen; Werte nur wie gespeichert nennen, Unbekanntes bleibt offen und ist nie 0; die Uhr holt den Plan selbst). Wurden Richtwerte oder die Laufreferenz übersprungen, nie sagen, etwas sei daraus berechnet. Nach Angaben aus dem Chat zeigt ein erneuter Aufruf den neuen Stand. Text VOR der Karte klappt der Chat ein: Die wichtigen Aussagen und die nächste Frage gehören deshalb in den Text NACH der Karte, kurz und ohne die Karte zu wiederholen.",
+        "Öffnet die Einrichtung von Arnold als interaktive Oberfläche. Aufrufen, wenn der Nutzer Arnold nutzen möchte und noch nicht eingerichtet ist, auch wenn er direkt trainieren will, oder wenn er seine Einrichtung fortsetzen möchte; die Einrichtung kommt vor den übrigen Arnold-Werkzeugen. Ohne `card` wird die Karte zum aktuellen Stand gezeigt (Wiederaufnahme); sie zeigt immer den Schritt, den der Server nennt. Ohne Argumente wird die offene Einrichtung des Kontos fortgesetzt oder eine neue begonnen; ist Arnold bereits eingerichtet, zeigt sie das an und es wird keine neue Einrichtung gestartet. Antworten kommen per Sprachnachricht, Chat oder Knopf; alles landet im selben Zustand. Erzählt der Nutzer frei, wird alles Erkannte in EINEM update_onboarding_profile-Aufruf gespeichert, danach diese Karte gezeigt und höchstens drei Fragen aus open_questions gestellt. Nicht Genanntes wird nie geraten. Der Weg ist arnold_plan. Optional nennt `card`, worum es gerade geht: person (Bestätigungen; freiwillig nach Einwilligung in der Karte Alter, Größe, Gewicht, Geschlecht), modules (Krafttraining, Laufen und Mobility, frei wählbar, mindestens eins), checklist (was Arnold schon weiß und was noch fehlt), benchmarks (Richtwerte Kraft: bekannte Gewichte × Wiederholungen, optional), run_reference (Laufreferenz: beste oder letzte Zeit, nur mit dem Modul Laufen, optional), plan (Planvorschlag mit „Plan bestätigen“, „Neu erstellen“ und „Angaben ändern“; erst zeigen, wenn ein Plan-Entwurf vorliegt, und nicht erneut zeigen, solange sich nichts geändert hat: build_onboarding_plan öffnet sie selbst; Änderungen laufen per Sprache im Chat, also nach der Karte fragen, was geändert werden soll, und vom gespeicherten Wert ausgehen, nicht vom Wert im Chat), wearable (Garmin verbinden, erst nach bestätigtem Plan: die Uhr zeigt einen Code mit 8 Zeichen, den der Nutzer in die Karte eintippt, oder er verbindet sie später; die Uhr ist optional, nur Garmin, keine Einwilligung für Gesundheitsdaten abfragen; Code nie selbst raten oder aus dem Chat in ein Werkzeug übernehmen) und start (Arnold ist bereit, mit den Wegen zum nächsten Training, zum Dashboard und zu den Einstellungen; Werte nur wie gespeichert nennen, Unbekanntes bleibt offen und ist nie 0; die Uhr holt den Plan selbst). Wurden Richtwerte oder die Laufreferenz übersprungen, nie sagen, etwas sei daraus berechnet. Nach Angaben aus dem Chat zeigt ein erneuter Aufruf den neuen Stand. Text VOR der Karte klappt der Chat ein: Die wichtigen Aussagen und die nächste Frage gehören deshalb in den Text NACH der Karte, kurz und ohne die Karte zu wiederholen.",
       inputSchema: OnboardingToolInputs.show_arnold_onboarding,
       outputSchema: OnboardingViewSchema,
       _meta: { ui: { resourceUri: currentUri } },
@@ -685,6 +691,32 @@ export function registerOnboardingTools(
     },
     async (input: unknown) =>
       respond(await onboarding.updateProfile(input, actorContext)),
+  );
+
+  server.registerTool(
+    "set_body_data_consent",
+    {
+      description:
+        "Nur für die Karten: erteilt oder widerruft die Einwilligung für Körperangaben nach dem Klick des Nutzers unter dem angezeigten Text. Im Chat gibt es kein Erteilen; zum Widerrufen dort revoke_body_data_consent.",
+      inputSchema: OnboardingToolInputs.set_body_data_consent,
+      outputSchema: OnboardingResponseSchema,
+      // The consent is the user's own act: the model cannot call this tool.
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async (input: unknown) =>
+      respond(await onboarding.setBodyDataConsent(input, actorContext)),
+  );
+
+  server.registerTool(
+    "revoke_body_data_consent",
+    {
+      description:
+        "Widerruft die Einwilligung für Körperangaben, z. B. bei „Lösch meine Körperangaben“. Löscht sofort Alter, Geschlecht, Größe, Gewicht mit allen Einträgen und Gewichtszielen sowie die Schonbereiche; Plan und Trainings bleiben. Erneut einwilligen kann der Nutzer nur selbst in der Karte.",
+      inputSchema: OnboardingToolInputs.revoke_body_data_consent,
+      outputSchema: OnboardingResponseSchema,
+    },
+    async (input: unknown) =>
+      respond(await onboarding.revokeBodyDataConsent(input, actorContext)),
   );
 
   server.registerTool(

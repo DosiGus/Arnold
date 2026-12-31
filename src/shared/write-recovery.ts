@@ -89,6 +89,7 @@ export function recoveryFor(code: string, retryable: boolean): Recovery {
     case "CARDIO_EDIT_INVALID":
     case "HEALTH_NOTICE_REQUIRED":
     case "AGE_BELOW_MINIMUM":
+    case "BODY_CONSENT_REQUIRED":
       return "none";
     default:
       return retryable ? "retry_same_request" : "none";
@@ -126,6 +127,8 @@ export const CODE_HINT: Readonly<Record<string, string>> = {
     "Nächster Schritt: den Gesundheitshinweis in der Einrichtung zeigen und vom Nutzer bestätigen lassen.",
   AGE_BELOW_MINIMUM:
     "Nächster Schritt: Arnold erstellt für diese Angabe keinen Plan; nicht wiederholen.",
+  BODY_CONSENT_REQUIRED:
+    "Nächster Schritt: die übrigen Angaben ohne Körperangaben speichern und dem Nutzer sagen, dass er in der Arnold-Karte einwilligen kann, wenn er möchte. Nie selbst einwilligen und nicht drängen; der Plan geht auch ohne.",
 };
 
 /** The text line of a failed tool call: code, message and next step. */

@@ -232,6 +232,7 @@ describe("the step to the next question (B9)", () => {
           })}
           busy={null}
           update={noop}
+          bodyConsent={{ pending: false, error: null, onGrant: noop }}
           onCreate={noop}
           ui={{ openArea: "strength", followed: false, show: noop }}
         />,

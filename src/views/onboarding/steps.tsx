@@ -131,7 +131,14 @@ import {
 import {
   HEALTH_NOTICE_ADULT_DE,
   HEALTH_NOTICE_TEXT_DE,
+  TERMS_ACCEPTED_DE,
 } from "../../shared/health-notice.js";
+import { MIN_AGE_YEARS } from "../../shared/min-age.js";
+import {
+  BodyConsent,
+  LegalLinks,
+  type BodyConsentAction,
+} from "./body-consent.js";
 import {
   morningTextOf,
   useCardioFinisher,
@@ -1167,10 +1174,17 @@ export function Tip({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function OwnPlan({ update }: Pick<Props, "update">) {
+export function OwnPlan({
+  confirmed,
+  update,
+}: Pick<Props, "update"> & {
+  /** Health notice, minimum age and terms are confirmed. */
+  confirmed: boolean;
+}) {
   return (
     <div className="flex flex-col gap-4">
       <h2 className="heading-lg m-0">Dein eigener Plan</h2>
+      <HealthNotice confirmed={confirmed} update={update} />
       <Alert
         color="info"
         variant="soft"
@@ -1202,9 +1216,9 @@ export function Tile({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * The health notice comes first and is required. Two ticks send
- * one confirmation (the server sets the time and keeps the text version); it
- * is not taken back here.
+ * The health notice, the minimum age and the terms come first and are
+ * required. Three ticks send one confirmation (the server sets the time and
+ * keeps the text version); it is not taken back here.
  */
 function HealthNotice({
   confirmed,
@@ -1215,11 +1229,13 @@ function HealthNotice({
 }) {
   const [read, setRead] = useState(false);
   const [adult, setAdult] = useState(false);
-  const tick = (which: "read" | "adult", on: boolean) => {
-    const next = { read, adult, [which]: on };
+  const [terms, setTerms] = useState(false);
+  const tick = (which: "read" | "adult" | "terms", on: boolean) => {
+    const next = { read, adult, terms, [which]: on };
     setRead(next.read);
     setAdult(next.adult);
-    if (next.read && next.adult) update({ healthNotice: true });
+    setTerms(next.terms);
+    if (next.read && next.adult && next.terms) update({ healthNotice: true });
   };
   return (
     <Section
@@ -1252,12 +1268,19 @@ function HealthNotice({
           onCheckedChange={(on) => tick("adult", on)}
           label={HEALTH_NOTICE_ADULT_DE.replace(/\.$/, "")}
         />
+        <Checkbox
+          checked={confirmed || terms}
+          disabled={confirmed}
+          onCheckedChange={(on) => tick("terms", on)}
+          label={TERMS_ACCEPTED_DE.replace(/\.$/, "")}
+        />
       </div>
-      {!confirmed && read && !adult && (
+      <LegalLinks />
+      {!confirmed && read && terms && !adult && (
         <Alert
           color="info"
           variant="soft"
-          title="Arnold erstellt Pläne erst ab 18."
+          title={`Arnold erstellt Pläne erst ab ${MIN_AGE_YEARS}.`}
           description="Ohne diese Bestätigung kann ich keinen Plan bauen."
         />
       )}
@@ -1306,8 +1329,11 @@ export function ProfileStep({
   buildError = null,
   finished = false,
   ui: kept,
+  bodyConsent,
 }: Props & {
   onCreate: () => void;
+  /** Gives the consent to body data; its fields open only with it. */
+  bodyConsent: BodyConsentAction;
   /** A changed draft is waiting: a new plan would replace it. */
   losesEdits?: boolean;
   /** Why the server refused the plan, shown at the button. */
@@ -1361,9 +1387,19 @@ export function ProfileStep({
         if (part === "main") show(nextArea(area, p), true);
       }}
       focusOnOpen={part === "main" && followed}
-      render={(q, { next }) => (
-        <AnswerInput area={area} id={q.id} p={p} update={update} next={next} />
-      )}
+      render={(q, { next }) =>
+        q.id === "protect" && !p.bodyConsent ? (
+          <BodyConsent {...bodyConsent} />
+        ) : (
+          <AnswerInput
+            area={area}
+            id={q.id}
+            p={p}
+            update={update}
+            next={next}
+          />
+        )
+      }
     />
   );
   const extraAreas = extraAreasOf(p);
@@ -1450,55 +1486,64 @@ export function ProfileStep({
                 {more && (
                   <div className="mt-4 flex flex-col gap-6 border-t border-subtle pt-4">
                     <Section title="Über dich">
-                      <SegmentedControl
-                        aria-label="Geschlecht (optional)"
-                        pill
-                        block
-                        value={p.sex ?? ""}
-                        onChange={(sex) =>
-                          update({ sex: sex as Profile["sex"] })
-                        }
-                      >
-                        <SegmentedControl.Option value="female">
-                          Weiblich
-                        </SegmentedControl.Option>
-                        <SegmentedControl.Option value="male">
-                          Männlich
-                        </SegmentedControl.Option>
-                        <SegmentedControl.Option value="diverse">
-                          Divers
-                        </SegmentedControl.Option>
-                      </SegmentedControl>
-                      <div className="grid grid-cols-2 gap-3">
-                        {(
-                          [
-                            ["Alter", "age", "Jahre", "numeric"],
-                            ["Gewicht", "weight", "kg", "decimal"],
-                          ] as const
-                        ).map(([label, key, unit, mode]) => (
-                          <label
-                            key={key}
-                            className="flex flex-col gap-1 text-sm"
+                      {p.bodyConsent ? (
+                        <>
+                          <SegmentedControl
+                            aria-label="Geschlecht (optional)"
+                            pill
+                            block
+                            value={p.sex ?? ""}
+                            onChange={(sex) =>
+                              update({ sex: sex as Profile["sex"] })
+                            }
                           >
-                            {label}
-                            <Input
-                              inputMode={mode}
-                              defaultValue={p[key] ?? ""}
-                              endAdornment={unit}
-                              invalid={invalid[key] !== undefined}
-                              onBlur={(e) => typed(key, e.target.value)}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      {errors.length > 0 && (
-                        <div role="alert" className="flex flex-col gap-1">
-                          {errors.map((error) => (
-                            <p key={error} className="m-0 text-sm text-danger">
-                              {error}
-                            </p>
-                          ))}
-                        </div>
+                            <SegmentedControl.Option value="female">
+                              Weiblich
+                            </SegmentedControl.Option>
+                            <SegmentedControl.Option value="male">
+                              Männlich
+                            </SegmentedControl.Option>
+                            <SegmentedControl.Option value="diverse">
+                              Divers
+                            </SegmentedControl.Option>
+                          </SegmentedControl>
+                          <div className="grid grid-cols-2 gap-3">
+                            {(
+                              [
+                                ["Alter", "age", "Jahre", "numeric"],
+                                ["Gewicht", "weight", "kg", "decimal"],
+                              ] as const
+                            ).map(([label, key, unit, mode]) => (
+                              <label
+                                key={key}
+                                className="flex flex-col gap-1 text-sm"
+                              >
+                                {label}
+                                <Input
+                                  inputMode={mode}
+                                  defaultValue={p[key] ?? ""}
+                                  endAdornment={unit}
+                                  invalid={invalid[key] !== undefined}
+                                  onBlur={(e) => typed(key, e.target.value)}
+                                />
+                              </label>
+                            ))}
+                          </div>
+                          {errors.length > 0 && (
+                            <div role="alert" className="flex flex-col gap-1">
+                              {errors.map((error) => (
+                                <p
+                                  key={error}
+                                  className="m-0 text-sm text-danger"
+                                >
+                                  {error}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <BodyConsent {...bodyConsent} />
                       )}
                     </Section>
                     {extraAreas.map((area) => (

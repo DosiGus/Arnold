@@ -18,6 +18,7 @@ import {
   PlanContextSchema,
   PlanWriteResponseSchema,
 } from "../../shared/plan-contract.js";
+import { BODY_CONSENT_TEXT_VERSION } from "../../shared/body-consent.js";
 import { cardWords } from "../../shared/card-words.js";
 import { ArnoldCallError, useArnoldTool } from "../arnold-client.js";
 import {
@@ -127,6 +128,10 @@ function Answers({
     OnboardingResponseSchema,
   );
   const build = useCardWrite("create_training_plan", PlanWriteResponseSchema);
+  const consent = useCardWrite(
+    "set_body_data_consent",
+    OnboardingResponseSchema,
+  );
   const [saved, setSaved] = useState(false);
   const patch = useMemo(
     () => patchOf(stored.session.profile, taps),
@@ -188,6 +193,20 @@ function Answers({
           update={(change) => setTaps((t) => ({ ...t, ...change }))}
           buildError={failure ? cardWords(failure.message) : null}
           losesEdits={false}
+          bodyConsent={{
+            pending: consent.pending,
+            error: consent.error ? cardWords(consent.error.message) : null,
+            onGrant: () =>
+              void consent
+                .send([BODY_CONSENT_TEXT_VERSION], (request_id) => ({
+                  request_id,
+                  granted: true,
+                  text_version: BODY_CONSENT_TEXT_VERSION,
+                }))
+                .then((answer) => {
+                  if (answer?.state) setStored(answer.state);
+                }),
+          }}
           finished
           onCreate={() => void create()}
         />

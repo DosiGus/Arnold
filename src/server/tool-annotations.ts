@@ -128,6 +128,9 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
   // Ends the confirmation the user gave.
   revise_onboarding_plan: change("Plan erneut bearbeiten"),
   cancel_onboarding: change("Einrichtung abbrechen"),
+  // Ending the consent deletes the body data.
+  set_body_data_consent: change("Einwilligung für Körperangaben ändern"),
+  revoke_body_data_consent: change("Körperangaben löschen"),
 
   // Account and watch
   get_arnold_stored_data: read("Gespeicherte Daten anzeigen"),

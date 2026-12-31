@@ -65,6 +65,7 @@ import { PLAN_RULE_CODES } from "../src/analytics/planner/constants";
 import { missingRequiredFields } from "../src/shared/onboarding-profile";
 import { planChangeGroups } from "../src/shared/plan-change-rows";
 import type { PlanChange } from "../src/shared/plan-contract";
+import { MIN_AGE_YEARS } from "../src/shared/min-age";
 import { asCard } from "./fixtures/card-view";
 
 const sessions = [
@@ -279,10 +280,10 @@ describe("W1-03 contracts: all new fields are optional", () => {
     expect(OnboardingBriefSchema.shape.planner_route.isOptional()).toBe(true);
   });
 
-  it("exports the health notice texts with the version hn-1", () => {
-    expect(HEALTH_NOTICE_TEXT_VERSION).toBe("hn-1");
+  it("exports the health notice texts with the version", () => {
+    expect(HEALTH_NOTICE_TEXT_VERSION).toBe(`hn-2${MIN_AGE_YEARS}`);
     expect(HEALTH_NOTICE_TEXT_DE).toMatch(/ärztlich abklären/);
-    expect(HEALTH_NOTICE_ADULT_DE).toMatch(/18/);
+    expect(HEALTH_NOTICE_ADULT_DE).toContain(String(MIN_AGE_YEARS));
   });
 });
 
@@ -338,6 +339,7 @@ describe("W1-03 contracts: lists only grow at the end", () => {
       "OVERRIDE_NOT_ALLOWED",
       "OVERRIDE_REASON_MISSING",
       "OVERRIDE_LIMIT_EXCEEDED",
+      "BODY_CONSENT_REQUIRED",
     ]);
     expect(tail(OPEN_QUESTION_IDS, "training.morning_minutes")).toEqual([
       "training.run_placement",
@@ -395,9 +397,11 @@ describe("W1-03 contracts: requiredFieldsFor and the route", () => {
     morning_routine: false,
   };
 
-  it("asks only for the way before it is chosen, nothing for an own plan", () => {
+  it("asks only for the way before it is chosen, only the confirmation for an own plan", () => {
     expect(requiredFieldsFor(null, undefined)).toEqual(["path"]);
-    expect(requiredFieldsFor("own_plan", undefined)).toEqual([]);
+    expect(requiredFieldsFor("own_plan", undefined)).toEqual([
+      "person.health_notice",
+    ]);
   });
 
   it("adds the health notice, and the days when both areas run", () => {

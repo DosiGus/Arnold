@@ -146,6 +146,9 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   // Activates the confirmed plan; behind a login it needs arnold.plan.
   finish_arnold_setup: "ONBOARDING_PREVIEW",
   cancel_onboarding: "ONBOARDING_PREVIEW",
+  // The consent to body data: given only in the card, revoked in both.
+  set_body_data_consent: "ONBOARDING_PREVIEW",
+  revoke_body_data_consent: "ONBOARDING_PREVIEW",
   // Skybridge plan card (app only): reads the user's plan like get_training_plan.
   get_plan_card: "AUTHENTICATED_READ",
   // OBP-005, proposal card (app only): alternatives for one exercise of the

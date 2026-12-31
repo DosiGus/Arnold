@@ -41,7 +41,7 @@ import { PlanContextSchema } from "../src/shared/plan-contract";
 import { WorkoutContextSchema } from "../src/shared/workout-contract";
 import { OnboardingBriefSchema } from "../src/shared/onboarding-contract";
 import { asCard } from "./fixtures/card-view";
-import { NOTICE } from "./helpers/health-notice";
+import { BODY_CONSENT, NOTICE } from "./helpers/health-notice";
 
 /**
  * Keys the model keeps although they look technical: it needs them for a
@@ -559,6 +559,11 @@ async function runOnboardingScenario() {
       },
     },
   });
+  await onboard("set_body_data_consent", {
+    request_id: rid(),
+    ...BODY_CONSENT,
+  });
+  await onboard("revoke_body_data_consent", { request_id: rid() });
   await onboard("get_onboarding_state");
   await onboard("get_plan_card");
   await onboard("build_onboarding_plan", { request_id: rid() });
@@ -642,6 +647,8 @@ describe("model-visible tool output (D-20)", () => {
         "get_plan_adjustments",
         "show_arnold_onboarding",
         "update_onboarding_profile",
+        "set_body_data_consent",
+        "revoke_body_data_consent",
         "get_onboarding_state",
         "get_plan_card",
         "get_exercise_alternatives",

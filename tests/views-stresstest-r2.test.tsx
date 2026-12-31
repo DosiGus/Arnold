@@ -41,6 +41,7 @@ const profileScreen = () =>
       })}
       busy={null}
       update={noop}
+      bodyConsent={{ pending: false, error: null, onGrant: noop }}
       onCreate={noop}
     />,
   );
@@ -197,6 +198,7 @@ describe("seven strength days", () => {
         })}
         busy={null}
         update={noop}
+        bodyConsent={{ pending: false, error: null, onGrant: noop }}
         onCreate={noop}
       />,
     );

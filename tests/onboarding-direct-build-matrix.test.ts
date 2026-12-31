@@ -8,6 +8,7 @@
  * refusal; never an error without text. A sample, not the full cross
  * product: every value of every dimension is covered at least once.
  */
+import { MIN_AGE_YEARS } from "../src/shared/min-age";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   Client,
@@ -581,7 +582,10 @@ describe("direct plan build matrix", () => {
   });
 
   it.each([
-    { name: "Alter 16", person: { age_years: 16 } },
+    {
+      name: "Alter unter dem Mindestalter",
+      person: { age_years: MIN_AGE_YEARS - 1 },
+    },
     { name: "Alter 80", person: { age_years: 80 } },
     { name: "50 kg", person: { body_weight_kg: 50, height_cm: 160 } },
     { name: "200 kg", person: { body_weight_kg: 200 } },
@@ -601,7 +605,7 @@ describe("direct plan build matrix", () => {
     };
     const out = await run(c);
     results.push({ c, out });
-    if (edge.name === "Alter 16") {
+    if (edge.name === "Alter unter dem Mindestalter") {
       // Refused when saving or when building, always in words.
       expect(out.status).not.toBe("draft_ready");
       expect(

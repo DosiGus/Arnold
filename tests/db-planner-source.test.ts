@@ -4,6 +4,7 @@
  * the stored run profile and the health notice table. Only the account's own
  * rows are visible (row level security). All values are invented.
  */
+import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { PostgresOnboardingRepository } from "../src/server/db/onboarding";
@@ -156,7 +157,7 @@ describe("planner profile supplier (Postgres)", () => {
       1,
       [],
       {
-        text_version: "hn-1",
+        text_version: HEALTH_NOTICE_TEXT_VERSION,
         acknowledged_at_utc: STAMP,
         adult_confirmed: true,
       },
@@ -173,7 +174,10 @@ describe("planner profile supplier (Postgres)", () => {
     expect(result.profile).toMatchObject({
       days_per_week: 3,
       environment: "home",
-      health_notice: { text_version: "hn-1", adult_confirmed: true },
+      health_notice: {
+        text_version: HEALTH_NOTICE_TEXT_VERSION,
+        adult_confirmed: true,
+      },
       run: {
         goal: "5k",
         race_distance_km: 5,

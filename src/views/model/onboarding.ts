@@ -74,6 +74,7 @@ import {
   trainingDayBudget,
 } from "../../shared/onboarding-profile.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
+import { hasBodyConsent } from "../../shared/body-consent.js";
 import {
   dayBudgetBlocks,
   DAYS_BESIDES_DE,
@@ -173,6 +174,8 @@ export type CardProfile = Profile & {
   runDays?: Weekday[];
   /** The health notice of the current text version is confirmed. */
   healthNotice?: boolean;
+  /** The stored consent to body data; changed only by its own call. */
+  bodyConsent?: boolean;
   /** Training days change from week to week (no fixed weekdays). */
   daysChange?: boolean;
   /** Where on which training day, when places are mixed. */
@@ -241,6 +244,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(p.person.health_notice?.text_version === HEALTH_NOTICE_TEXT_VERSION
       ? { healthNotice: true }
       : {}),
+    ...(hasBodyConsent(p.person) ? { bodyConsent: true } : {}),
     ...(p.person.protect_areas?.length
       ? { protectAreas: p.person.protect_areas }
       : {}),
@@ -388,7 +392,7 @@ export type PersonNumberKey = "age" | "height" | "weight";
 /**
  * A typed age, height or weight, checked before it is sent: the server's
  * schema would answer with an English validation error. The bounds are the
- * contract's; Arnold plans for adults only, so the age starts at 18.
+ * contract's; the age starts at Arnold's minimum age.
  * Empty clears the answer.
  */
 export function personNumber(
@@ -1272,7 +1276,7 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   "training.days_per_week": ["days", "Trainingstage"],
   "training.session_minutes": ["minutes", "Minuten pro Training"],
   "training.environment": ["places", "Ort"],
-  "person.health_notice": ["healthNotice", "Gesundheitshinweis"],
+  "person.health_notice": ["healthNotice", "Bestätigungen"],
   "training.modules": ["modules", "Kraft oder Laufen dazu"],
   "training.equipment": ["equipment", "Geräte zuhause"],
 };

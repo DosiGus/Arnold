@@ -145,13 +145,13 @@ describe("requiredFieldsFor by modules (D-01)", () => {
     ).toHaveLength(STRENGTH.length + RUN.length + 5);
   });
 
-  it("no path asks the path; an own plan asks nothing", () => {
+  it("no path asks the path; an own plan asks only for the confirmation", () => {
     expect(requiredFieldsFor(null, modules({ running: true }))).toEqual([
       "path",
     ]);
-    expect(requiredFieldsFor("own_plan", modules({ running: true }))).toEqual(
-      [],
-    );
+    expect(requiredFieldsFor("own_plan", modules({ running: true }))).toEqual([
+      "person.health_notice",
+    ]);
   });
 
   it("the morning routine belongs to mobility", () => {

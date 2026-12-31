@@ -12,7 +12,7 @@ import {
  * Without it (the local test host, a test without a page) the address is
  * relative to the page.
  */
-const origin =
+export const arnoldOrigin =
   globalThis.document?.querySelector<HTMLMetaElement>(
     'meta[name="arnold-media"]',
   )?.content ?? "";
@@ -21,7 +21,7 @@ const origin =
 export function motionOf(exerciseId: string | null | undefined) {
   if (!exerciseId || !Object.hasOwn(EXERCISE_MEDIA, exerciseId)) return null;
   const at = (kind: string) =>
-    `${origin}/exercises/${exerciseId}.${kind}?v=${EXERCISE_MEDIA[exerciseId]}`;
+    `${arnoldOrigin}/exercises/${exerciseId}.${kind}?v=${EXERCISE_MEDIA[exerciseId]}`;
   return { still: at("webp"), video: at("mp4") };
 }
 

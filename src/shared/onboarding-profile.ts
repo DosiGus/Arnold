@@ -19,6 +19,7 @@
 import type { ArnoldExercise } from "./arnold-schema-v1.js";
 import type { IsoWeekday } from "../analytics/planner/types.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "./health-notice.js";
+import { MIN_AGE_YEARS } from "./min-age.js";
 import {
   BODY_AREA_LABEL,
   ENVIRONMENT_LABEL,
@@ -484,8 +485,7 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
   "training.mobility.morning.weekdays": MORNING_QUESTION,
   "training.run_placement":
     "Wie viele Krafttage und wie viele Läufe pro Woche? Der Plan hält sich genau daran. Und was ist dir wichtiger: Kraft, Laufen oder beides gleich?",
-  "person.health_notice":
-    "Bitte bestätige den Gesundheitshinweis und dass du mindestens 18 Jahre alt bist.",
+  "person.health_notice": `Bitte bestätige den Gesundheitshinweis, dass du mindestens ${MIN_AGE_YEARS} Jahre alt bist, und die Nutzungsbedingungen.`,
   "training.modules":
     "Mobility und Morgenroutine plant Arnold zusammen mit Kraft oder Laufen. Möchtest du Krafttraining oder Laufen dazunehmen?",
   "training.equipment":

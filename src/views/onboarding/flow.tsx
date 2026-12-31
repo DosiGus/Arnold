@@ -10,6 +10,7 @@ import {
 import type { OnboardingState } from "../../shared/onboarding-contract.js";
 import {
   editedSinceProposal,
+  type CardProfile,
   dayNoteOf,
   stepBackOf,
 } from "../model/onboarding.js";
@@ -136,6 +137,7 @@ export function Flow({
     (key === "plan" && planError !== null) ||
     (key === "profile" &&
       (s.buildError !== null ||
+        s.consentError !== null ||
         (s.error !== null && s.error === dayNoteOf(view.profile).message)))
       ? null
       : s.error;
@@ -227,7 +229,12 @@ export function Flow({
                 }}
               />
             )}
-            {key === "own" && <OwnPlan update={s.update} />}
+            {key === "own" && (
+              <OwnPlan
+                confirmed={(view.profile as CardProfile).healthNotice === true}
+                update={s.update}
+              />
+            )}
             {key === "profile" && (
               <ProfileStep
                 view={view}
@@ -235,6 +242,11 @@ export function Flow({
                 update={s.update}
                 ui={editorUi}
                 buildError={s.buildError}
+                bodyConsent={{
+                  pending: s.busy === "consent",
+                  error: s.consentError,
+                  onGrant: () => void s.giveBodyConsent(),
+                }}
                 losesEdits={
                   view.phase === "plan" && editedSinceProposal(s.state)
                 }

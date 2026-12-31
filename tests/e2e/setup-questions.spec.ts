@@ -1,3 +1,4 @@
+import { MIN_AGE_YEARS } from "../../src/shared/min-age";
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type FrameLocator, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -143,17 +144,21 @@ for (const [theme, account] of [
     ).toBeVisible();
     const read = app.getByRole("checkbox", { name: "Ich habe das gelesen" });
     const adult = app.getByRole("checkbox", {
-      name: "Ich bin mindestens 18 Jahre alt",
+      name: `Ich bin mindestens ${MIN_AGE_YEARS} Jahre alt`,
     });
     await read.check();
-    await expect(
-      app.getByText("Arnold erstellt Pläne erst ab 18."),
-    ).toBeVisible();
-    await audit(page, app, `v2-hinweis-unter-18-${theme}`);
+    await app
+      .getByRole("checkbox", { name: "Ich stimme den Nutzungsbedingungen zu" })
+      .check();
+    await expect(button("Nutzungsbedingungen lesen")).toBeVisible();
+    await expect(button("Datenschutzhinweis lesen")).toBeVisible();
+    const tooYoung = app.getByText(
+      `Arnold erstellt Pläne erst ab ${MIN_AGE_YEARS}.`,
+    );
+    await expect(tooYoung).toBeVisible();
+    await audit(page, app, `v2-hinweis-zu-jung-${theme}`);
     await adult.check();
-    await expect(
-      app.getByText("Arnold erstellt Pläne erst ab 18."),
-    ).toHaveCount(0);
+    await expect(tooYoung).toHaveCount(0);
     await expect(app.getByRole("img", { name: "bestätigt" })).toBeVisible();
     await expect(read).toBeDisabled();
     await expect(create).toBeDisabled();
@@ -260,6 +265,10 @@ for (const [theme, account] of [
     await button("Weiter").click();
 
     await arrived("Gibt es Bereiche, die du schonen willst?");
+    // Body data opens only after the user's click under the consent text.
+    await expect(button("Sprunggelenk")).toHaveCount(0);
+    await audit(page, app, `v2-einwilligung-${theme}`);
+    await button("Einwilligen und angeben").click();
     await button("Sprunggelenk").click();
     await expect(button("Sprunggelenk")).toHaveAttribute(
       "aria-pressed",
