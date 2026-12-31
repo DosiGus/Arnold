@@ -2,7 +2,7 @@
  * W4-01: the setup in planner v2. Run placement and the health notice are
  * required answers (R-F1-02/-03/-07, R-F109-01/-02/-04, I-24), the notice is
  * stored with the server's time and only its text version, a changed text asks
- * again, and nobody below 18 gets a plan (D-172, AB-58). In planner v1 the
+ * again, and nobody below the minimum age gets a plan (D-172, AB-58). In planner v1 the
  * setup stays as it was. All values are invented.
  */
 import { randomUUID } from "node:crypto";
@@ -295,18 +295,18 @@ async function setupReadState(repository: OnboardingStateRepository) {
 }
 
 describe("planner v2: the minimum age (D-172, AB-58)", () => {
-  it("refuses 17 with AGE_BELOW_MINIMUM and stores nothing", async () => {
+  it("refuses one year less with AGE_BELOW_MINIMUM and stores nothing", async () => {
     const { start, update, onboarding } = setup();
     await start();
     const refused = await update({ person: { age_years: MIN_AGE_YEARS - 1 } });
     expect(refused.ok).toBe(false);
     expect(refused.error?.code).toBe("AGE_BELOW_MINIMUM");
-    expect(refused.error?.message).toMatch(/ab 18 Jahren/);
+    expect(refused.error?.message).toContain(`ab ${MIN_AGE_YEARS} Jahren`);
     const state = await onboarding.getOnboardingState({});
     expect(stored(state).person.age_years).toBeUndefined();
   });
 
-  it("takes exactly 18", async () => {
+  it("takes exactly the minimum", async () => {
     const { start, update } = setup();
     await start();
     const saved = await update({ person: { age_years: MIN_AGE_YEARS } });
@@ -315,11 +315,12 @@ describe("planner v2: the minimum age (D-172, AB-58)", () => {
   });
 
   it("does not let an underage answer from before the rule reach a plan", async () => {
-    // A setup saved with age 17 before the age rule.
+    // A setup saved below the minimum before the age rule.
     class OldRepository extends InMemoryOnboardingRepository {
       async makeUnderage() {
         const records = await this.load();
-        for (const r of records) r.session.profile.person.age_years = 17;
+        for (const r of records)
+          r.session.profile.person.age_years = MIN_AGE_YEARS - 1;
         await this.store(records);
       }
     }
@@ -519,7 +520,7 @@ describe("tool surface per route (4.10 Nr. 9 und 10)", () => {
       "health_notice",
       "place_by_weekday",
       "long_run_minutes_max",
-      "Unter 18 Jahren",
+      `Unter ${MIN_AGE_YEARS} Jahren`,
       HEALTH_NOTICE_TEXT_VERSION,
     ])
       expect(text).toContain(word);

@@ -11,6 +11,7 @@
  * the storage limit TARGET_RIR_MAX = 5 (arnold-schema-v1.ts) and the
  * constants of plan-insights.ts (plans without a week scaffold).
  */
+import { MIN_AGE_YEARS } from "../../shared/min-age.js";
 import { MAX_TRAINING_WEEKDAYS } from "../../shared/weekdays.js";
 import type {
   BodyArea,
@@ -1354,8 +1355,8 @@ export const LAST_TRAINING_TO_STAGE = {
 /** years. Source: E27, E44. */
 export const OLDER_AGE_YEARS = 65;
 
-/** years. Source: E27. */
-export const MIN_AGE_YEARS = 18;
+/** years. Source: E27; the number itself stands in `min-age.ts`. */
+export { MIN_AGE_YEARS };
 
 /** weeks. Source: E20. */
 export const PLAN_REVIEW_WEEKS = { default: 6, beginner: 4 } as const;

@@ -210,6 +210,15 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
     rule: "ask_in_chat",
     reason: "Bricht die Einrichtung ab; eine Planbestätigung verfällt.",
   },
+  set_body_data_consent: {
+    rule: "ask_and_card_click",
+    reason:
+      "In Körperangaben willigt nur der Nutzer selbst ein, mit dem Klick unter dem Text.",
+  },
+  revoke_body_data_consent: {
+    rule: "ask_in_chat",
+    reason: "Der Widerruf löscht alle gespeicherten Körperangaben.",
+  },
 };
 
 export const CONFIRMATION_TEXT: Readonly<Record<ConfirmationRule, string>> = {

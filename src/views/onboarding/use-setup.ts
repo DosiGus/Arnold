@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BODY_CONSENT_TEXT_VERSION } from "../../shared/body-consent.js";
 import { localToday } from "./local-today.js";
 import { cardWords } from "../../shared/card-words.js";
 import {
@@ -221,6 +222,10 @@ export function useSetup(
     "revise_onboarding_plan",
     OnboardingResponseSchema,
   );
+  const consentTool = useArnoldTool(
+    "set_body_data_consent",
+    OnboardingResponseSchema,
+  );
   const finishTool = useArnoldTool(
     "finish_arnold_setup",
     OnboardingResponseSchema,
@@ -406,6 +411,8 @@ export function useSetup(
     error,
     /** The refusal of the last plan build, while it still stands. */
     buildError: failed === "plan" ? error : null,
+    /** The refusal of the last consent, while it still stands. */
+    consentError: failed === "consent" ? error : null,
     /** The refusal of the last confirmation, while it still stands. */
     confirmError: failed === "confirm" ? error : null,
     busy,
@@ -472,6 +479,16 @@ export function useSetup(
           },
         });
         return res.state;
+      }),
+    /** The user's click under the consent text for body data. */
+    giveBodyConsent: () =>
+      run("consent", async () => {
+        const args = {
+          request_id: requestId(),
+          granted: true,
+          text_version: BODY_CONSENT_TEXT_VERSION,
+        };
+        return (await onceMore(() => consentTool.call(args))).state;
       }),
     /** Completes a setup whose confirmation is stored but not yet finished. */
     finish: () =>

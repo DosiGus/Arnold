@@ -39,8 +39,10 @@ const DESTRUCTIVE = [
   "rate_run",
   "rate_workout",
   "revise_onboarding_plan",
+  "revoke_body_data_consent",
   "revoke_garmin_health_consent",
   "schedule_run_week",
+  "set_body_data_consent",
   "set_garmin_health_consent",
   "unpair_garmin_watch",
   "update_mobility_profile",
@@ -83,6 +85,7 @@ const APP_ONLY = [
   "get_plan_card",
   "get_workout",
   "mark_recap_seen",
+  "set_body_data_consent",
 ];
 
 let http: Server;

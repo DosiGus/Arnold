@@ -8,6 +8,7 @@
  * choice. And the brief tells a model what it may *not* invent, because that
  * list is the only thing standing between a plausible plan and a fabricated one.
  */
+import { MIN_AGE_YEARS } from "../src/shared/min-age";
 import { describe, expect, it } from "vitest";
 import {
   buildBrief,
@@ -86,6 +87,7 @@ const complete = (
 const ownPlan = (): OnboardingProfile => ({
   ...empty(),
   path: "own_plan",
+  person: { health_notice: STORED_NOTICE },
   revision: 1,
   updated_at_utc: "2026-05-01T10:00:00Z",
 });
@@ -110,7 +112,10 @@ describe("the two paths", () => {
     expect(isProfileComplete(complete())).toBe(true);
   });
 
-  it("needs nothing more for an own plan", () => {
+  it("needs only the confirmation for an own plan", () => {
+    expect(missingRequiredFields({ ...ownPlan(), person: {} })).toEqual([
+      "person.health_notice",
+    ]);
     expect(missingRequiredFields(ownPlan())).toEqual([]);
     expect(isProfileComplete(ownPlan())).toBe(true);
     expect(validateProfile(ownPlan()).valid).toBe(true);
@@ -135,13 +140,13 @@ describe("the two paths", () => {
 });
 
 describe("the Person card", () => {
-  it("takes an age from 16 on in a patch; 15 is refused, a stored 14 still reads (D-16)", () => {
+  it("reads an age just below the minimum in a patch, so the service can say why; less is refused, a stored 14 still reads (D-16)", () => {
     const patch = (age: number) =>
       PersonPatchSchema.safeParse({ age_years: age }).success;
-    expect(patch(15)).toBe(false);
-    expect(patch(16)).toBe(true);
-    expect(AgeInputSchema.safeParse(15).success).toBe(false);
-    expect(AgeInputSchema.safeParse(16).success).toBe(true);
+    expect(patch(MIN_AGE_YEARS - 3)).toBe(false);
+    expect(patch(MIN_AGE_YEARS - 2)).toBe(true);
+    expect(AgeInputSchema.safeParse(MIN_AGE_YEARS - 3).success).toBe(false);
+    expect(AgeInputSchema.safeParse(MIN_AGE_YEARS - 2).success).toBe(true);
     expect(AgeSchema.safeParse(14).success).toBe(true);
   });
 

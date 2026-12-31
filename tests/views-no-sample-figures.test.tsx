@@ -239,6 +239,7 @@ describe("settings and progress", () => {
         view={view}
         onBack={noop}
         onEditProfile={noop}
+        bodyConsentBox={null}
         watchBox={null}
         consentBox={null}
         dataBox={null}

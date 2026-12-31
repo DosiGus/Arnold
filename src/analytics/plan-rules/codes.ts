@@ -21,6 +21,7 @@ import type {
   PlanRuleCode,
   PlanRuleSpec,
 } from "../planner/types.js";
+import { MIN_AGE_YEARS } from "../planner/constants.js";
 
 /** All 93 check codes (Handbuch 5.3); order: hard, overridable, hint. */
 export const PLAN_RULES: readonly PlanRuleSpec[] = [
@@ -40,7 +41,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     code: "age_below_minimum",
     class: "hard",
     rule_ids: ["R-F75-13", "R-F109-02"],
-    text_de: "Arnold plant erst ab 18 Jahren.",
+    text_de: `Arnold plant erst ab ${MIN_AGE_YEARS} Jahren.`,
     fix_hint_de: "Prüfe dein Alter und die Bestätigung in der Einrichtung.",
     overridable_scope: null,
     source: "plan_check",

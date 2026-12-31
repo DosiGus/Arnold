@@ -16,7 +16,7 @@ import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import type { OnboardingProfilePatch } from "../src/shared/onboarding-contract";
 import type { InMemoryAuditLog } from "../src/server/workout/infrastructure";
 import { MIXED, STRENGTH } from "./helpers/v2-proposal";
-import { NOTICE } from "./helpers/health-notice";
+import { BODY_CONSENT, NOTICE } from "./helpers/health-notice";
 
 const id = () => ({ request_id: randomUUID() });
 const caller = (scopes?: string[], userId = "user-1") =>
@@ -46,6 +46,7 @@ async function setup(training: OnboardingProfilePatch["training"] = STRENGTH) {
   };
   const begin = async () => {
     await service.startOnboarding(id(), ME);
+    ok(await service.setBodyDataConsent({ ...id(), ...BODY_CONSENT }, ME));
     ok(
       await service.updateProfile(
         {

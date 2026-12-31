@@ -136,6 +136,13 @@ import {
 } from "./start-loads.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
 import {
+  BODY_CONSENT_REQUIRED_DE,
+  BODY_CONSENT_TEXT_VERSION,
+  hasBodyConsent,
+  statesBodyData,
+  withoutBodyData,
+} from "../../shared/body-consent.js";
+import {
   MIN_AGE_YEARS,
   SESSION_SHORT_BELOW_RATIO,
   SETS_BELOW_MINIMUM_HINT,
@@ -295,6 +302,11 @@ export interface OnboardingServiceOptions {
     requestId: string,
     context: unknown,
   ) => Promise<void>;
+  /**
+   * Deletes the body weight entries and body weight goals when the consent to
+   * body data ends. Absent where a deployment keeps no training data.
+   */
+  eraseBodyData?: () => Promise<void>;
   /**
    * Hands the run details of a running goal to the run service once the
    * setup is finished (the run profile cannot be written before). Throws when
@@ -511,12 +523,16 @@ export const PLAN_OUTDATED =
 
 /**
  * The answers a plan is built from, as one hash. Not part of it: the health
- * notice, the goals (deselected or added) and the questions passed over,
+ * notice, the consent, the goals (deselected or added) and the questions passed over,
  * which do not shape the plan.
  * An empty list says the same as no answer.
  */
 function answersHash(profile: OnboardingProfile): string {
-  const { health_notice: _notice, ...person } = profile.person;
+  const {
+    health_notice: _notice,
+    body_consent: _consent,
+    ...person
+  } = profile.person;
   const {
     goal_opt_out: _goals,
     added_goals: _added,
@@ -1075,7 +1091,7 @@ export class OnboardingService {
     if (missing.includes("person.health_notice"))
       throw fail(
         "HEALTH_NOTICE_REQUIRED",
-        "Vor dem Plan braucht Arnold die Bestätigung des Gesundheitshinweises (aktuelle Fassung) und dass du mindestens 18 Jahre alt bist.",
+        `Vor dem Plan braucht Arnold die Bestätigung des Gesundheitshinweises (aktuelle Fassung), dass du mindestens ${MIN_AGE_YEARS} Jahre alt bist, und deine Zustimmung zu den Nutzungsbedingungen.`,
         ["person.health_notice: Bestätigung fehlt"],
       );
     if (missing.length > 0)
@@ -2347,6 +2363,17 @@ export class OnboardingService {
           : before;
         // Planner v2 plans only for adults; the answer is not stored then.
         this.assertAdult(profile);
+        // Refused as a whole, never dropped in silence. Answers stored before
+        // the consent existed stay; new ones need it.
+        if (
+          !this.bodyDataAllowedFor(before) &&
+          (statesBodyData(patch?.person) ||
+            patch?.training?.added_goals?.some((g) => g.kind === "body_weight"))
+        )
+          throw fail(
+            "BODY_CONSENT_REQUIRED",
+            `${BODY_CONSENT_REQUIRED_DE} Es wurde nichts gespeichert.`,
+          );
         if (patch?.training?.added_goals?.length)
           await this.assertGoalsPossible(
             patch.training.added_goals,
@@ -3968,6 +3995,134 @@ export class OnboardingService {
         true,
       );
     }
+  }
+
+  /**
+   * The user's click under the consent text: stores the consent, or ends it
+   * and deletes the body data (answers, weight entries, weight goals). Works
+   * during the setup and after it; the plan itself stays.
+   */
+  setBodyDataConsent(raw: unknown, context?: unknown) {
+    return this.run(
+      "set_body_data_consent",
+      raw,
+      context,
+      async ({ request_id, granted, text_version }) => {
+        if (granted && text_version !== BODY_CONSENT_TEXT_VERSION)
+          throw fail(
+            "VALIDATION_ERROR",
+            "Der Einwilligungstext wurde geändert. Bitte Arnold neu öffnen und den aktuellen Text lesen. Es wurde nichts geändert.",
+          );
+        return this.changeBodyConsent(request_id, granted, context);
+      },
+    );
+  }
+
+  /** The same revocation from the chat; there is no granting there. */
+  revokeBodyDataConsent(raw: unknown, context?: unknown) {
+    return this.run(
+      "revoke_body_data_consent",
+      raw,
+      context,
+      async ({ request_id }) =>
+        this.changeBodyConsent(request_id, false, context),
+    );
+  }
+
+  private async changeBodyConsent(
+    requestId: string,
+    granted: boolean,
+    context: unknown,
+  ) {
+    const { record, principal } = await this.open(context, requestId);
+    const replayed = this.replay(record, requestId);
+    let stored = record;
+    if (!replayed) {
+      const at = this.now();
+      const cleared = (profile: OnboardingProfile): OnboardingProfile => {
+        const { added_goals, ...training } = profile.training;
+        const goals = added_goals?.filter((g) => g.kind !== "body_weight");
+        return {
+          ...profile,
+          person: withoutBodyData(profile.person),
+          training: goals?.length
+            ? { ...training, added_goals: goals }
+            : training,
+        };
+      };
+      const before = record.session.profile;
+      const next: OnboardingProfile = {
+        ...(granted
+          ? {
+              ...before,
+              person: {
+                ...before.person,
+                body_consent: {
+                  text_version: BODY_CONSENT_TEXT_VERSION,
+                  granted_at_utc: at,
+                },
+              },
+            }
+          : cleared(before)),
+        revision: before.revision + 1,
+        updated_at_utc: at,
+      };
+      const finished = record.session.status === "COMPLETED";
+      // Giving the consent changes no answer: a plan under review or
+      // confirmed stands. Taking answers away is a change like any other.
+      const event: OnboardingEvent =
+        granted && !finished
+          ? { type: "RESUME" }
+          : {
+              type: "SAVE_PROFILE",
+              // A finished setup may hold gaps of older answers.
+              profile_complete: finished || isProfileComplete(next),
+              path: next.path,
+            };
+      stored = await this.commit(record, event, {
+        principal,
+        operationId: requestId,
+        auditEvent: "ONBOARDING_PROFILE_UPDATED",
+        fields: {
+          "person.body_consent": {
+            before: hasBodyConsent(before.person),
+            after: granted,
+          },
+        },
+        mutate: (r) => ({
+          ...r,
+          ...(!granted && r.previous_answers
+            ? {
+                previous_answers: {
+                  ...r.previous_answers,
+                  profile: cleared(r.previous_answers.profile),
+                },
+              }
+            : {}),
+          session: { ...r.session, profile: next },
+        }),
+      });
+    }
+    // After the answers, so nothing new is stored meanwhile. If it fails the
+    // caller hears so, and the same request deletes on the next try.
+    if (!granted && !hasBodyConsent(stored.session.profile.person))
+      await this.options.eraseBodyData?.();
+    return { state: await this.project(stored), replayed };
+  }
+
+  /**
+   * Whether the tracker may store body weight for this account. Deployments
+   * without accounts have no consent to ask for.
+   */
+  async bodyDataAllowed(context?: unknown): Promise<boolean> {
+    if (!this.options.access.perOwner) return true;
+    return this.bodyDataAllowedFor(
+      (await this.ownRecord(context))?.session.profile,
+    );
+  }
+
+  private bodyDataAllowedFor(profile: OnboardingProfile | undefined) {
+    return !this.options.access.perOwner || hasBodyConsent(profile?.person);
   }
 
   /** Ends a setup deliberately. Always possible, never an error. */

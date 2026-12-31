@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
+import { NOTICE } from "./helpers/health-notice";
 import { harness, session } from "./fixtures/arnold-plan";
 
 const rid = () => randomUUID();
@@ -19,7 +20,7 @@ async function ownPlanSetup() {
   const chosen = await runtime.onboarding.updateProfile({
     request_id: rid(),
     ...claim,
-    profile: { path: "own_plan" },
+    profile: { path: "own_plan", person: { health_notice: NOTICE } },
   });
   expect(chosen.ok).toBe(true);
   const brief = await runtime.onboarding.getBrief(claim);

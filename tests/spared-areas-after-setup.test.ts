@@ -19,7 +19,7 @@ import { summarize } from "../src/server/mcp-onboarding";
 import { KNEE_LOADING_MOBILITY } from "../src/server/plan/mobility-validation";
 import { buildSession, watchPlanView } from "../src/server/watch/plan";
 import { STRENGTH } from "./helpers/v2-proposal";
-import { NOTICE } from "./helpers/health-notice";
+import { BODY_CONSENT, NOTICE } from "./helpers/health-notice";
 
 const id = () => ({ request_id: randomUUID() });
 const ME = {
@@ -61,6 +61,7 @@ async function account(
   const save = async (patch: OnboardingProfilePatch) =>
     ok(await onboarding.updateProfile({ ...id(), profile: patch }, ME)).state!;
   await onboarding.startOnboarding(id(), ME);
+  ok(await onboarding.setBodyDataConsent({ ...id(), ...BODY_CONSENT }, ME));
   await save({
     path: "arnold_plan",
     person: { health_notice: NOTICE, sex: "male", age_years: 30, ...person },

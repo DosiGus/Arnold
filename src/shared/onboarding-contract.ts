@@ -38,6 +38,7 @@
  */
 import { BUILT_IN_HINT_KEY_MAX, BUILT_IN_HINTS_MAX } from "./plan-hint-keys.js";
 import { z } from "zod";
+import { MIN_AGE_YEARS } from "./min-age.js";
 import { BriefWeekSchema, SlotPickSchema } from "./planner-contract.js";
 import { PlanExplanationSchema } from "./plan-explanation.js";
 import { toolErrorSchema } from "./write-recovery.js";
@@ -343,9 +344,20 @@ export const DaysPerWeekSchema = z
   .max(DAYS_PER_WEEK_MAX);
 
 /** Stored profiles may still hold an age from before D-16, so reading stays at 14. */
-export const AgeSchema = z.number().int().min(14).max(100);
-/** What a caller may enter or patch from now on (D-16): at least 16. */
-export const AgeInputSchema = z.number().int().min(16).max(100);
+export const AgeSchema = z
+  .number()
+  .int()
+  .min(Math.min(14, MIN_AGE_YEARS))
+  .max(100);
+/**
+ * What a caller may enter or patch: slightly below the minimum age as well, so
+ * the service can answer with its own reason (AGE_BELOW_MINIMUM).
+ */
+export const AgeInputSchema = z
+  .number()
+  .int()
+  .min(MIN_AGE_YEARS - 2)
+  .max(100);
 export const HeightSchema = z.number().int().min(120).max(230);
 export const BodyWeightSchema = z.number().min(30).max(300);
 
@@ -694,6 +706,17 @@ export const PersonSchema = z.strictObject({
       text_version: z.string().min(1).max(20),
       acknowledged_at_utc: ArnoldUtcTimestampSchema,
       adult_confirmed: z.literal(true),
+    })
+    .optional(),
+  /**
+   * The user's consent to the body data below (`body-consent.ts`): absent
+   * means none is given and none may be stored. Set only by the server on the
+   * user's click, never through a profile patch.
+   */
+  body_consent: z
+    .strictObject({
+      text_version: z.string().min(1).max(20),
+      granted_at_utc: ArnoldUtcTimestampSchema,
     })
     .optional(),
   age_years: AgeSchema.optional(),
@@ -1241,7 +1264,8 @@ export function requiredFieldsFor(
   modules: OnboardingModules = STRENGTH_ONLY,
 ): RequiredProfileField[] {
   if (path === null) return ["path"];
-  if (path === "own_plan") return [];
+  // Whoever brings a plan confirms age, terms and health notice as well.
+  if (path === "own_plan") return ["person.health_notice"];
   const fields: RequiredProfileField[] =
     modules.strength === false
       ? []
@@ -2259,6 +2283,8 @@ export const ONBOARDING_ERROR_CODES = [
   "OVERRIDE_NOT_ALLOWED",
   "OVERRIDE_REASON_MISSING",
   "OVERRIDE_LIMIT_EXCEEDED",
+  /** Body data without the user's consent (`body-consent.ts`). */
+  "BODY_CONSENT_REQUIRED",
 ] as const;
 export const OnboardingErrorCodeSchema = z.enum(ONBOARDING_ERROR_CODES);
 export type OnboardingErrorCode = z.infer<typeof OnboardingErrorCodeSchema>;
@@ -2390,6 +2416,14 @@ export const OnboardingToolInputs = {
     ...request,
     reason: freeText.optional(),
   }),
+  /** Cards only: the user's click under the text gives or ends the consent. */
+  set_body_data_consent: z.object({
+    ...request,
+    granted: z.boolean(),
+    /** The text the user saw; required to give the consent. */
+    text_version: z.string().min(1).max(20).optional(),
+  }),
+  revoke_body_data_consent: z.object({ ...request }),
 } as const;
 export type OnboardingToolName = keyof typeof OnboardingToolInputs;
 

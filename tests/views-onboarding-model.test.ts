@@ -565,7 +565,7 @@ describe("planner v2: the new setup questions (W7-01)", () => {
     await tap({ path: "arnold_plan", strength: true, run: true });
     const view = () => cardViewOf(state(), "open", undefined);
     const labels = () => view().required.map((r) => r.label);
-    expect(labels()).toEqual(expect.arrayContaining(["Gesundheitshinweis"]));
+    expect(labels()).toEqual(expect.arrayContaining(["Bestätigungen"]));
     // The card asks the days of both areas itself.
     expect(labels()).toEqual(expect.arrayContaining(["Krafttage", "Lauftage"]));
     // Each required row stands once, and the counts are the server's.
@@ -583,9 +583,7 @@ describe("planner v2: the new setup questions (W7-01)", () => {
       priority: "balanced",
     });
     const rows = view().required;
-    expect(rows.find((r) => r.label === "Gesundheitshinweis")?.value).toBe(
-      "ok",
-    );
+    expect(rows.find((r) => r.label === "Bestätigungen")?.value).toBe("ok");
     expect(rows.find((r) => r.label === "Krafttage")?.value).toBe("ok");
     expect(rows.find((r) => r.label === "Lauftage")?.value).toBe("ok");
   });

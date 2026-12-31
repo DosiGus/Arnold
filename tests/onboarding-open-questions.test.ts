@@ -43,6 +43,12 @@ const empty = (): OnboardingProfile => ({
   updated_at_utc: null,
 });
 
+/** An own plan needs the confirmation and nothing else. */
+const OWN_PLAN = {
+  path: "own_plan",
+  person: { health_notice: NOTICE },
+} as const;
+
 const TRAINING = {
   primary_goal: "muscle_gain",
   experience: "intermediate",
@@ -164,7 +170,7 @@ describe("openQuestions", () => {
   });
 
   it("asks mobility once, in these words, also for an own plan", () => {
-    const profile = merged(empty(), { path: "own_plan" });
+    const profile = merged(empty(), OWN_PLAN);
     const questions = openQuestions(profile, runSetupState(profile.training));
     expect(questions).toEqual([
       {
@@ -186,14 +192,14 @@ describe("openQuestions", () => {
       { training: { mobility: { wants: false } } },
     );
     expect(ids(profile)).toEqual([]);
-    const own = merged(merged(empty(), { path: "own_plan" }), {
+    const own = merged(merged(empty(), OWN_PLAN), {
       training: { mobility: { wants: false } },
     });
     expect(ids(own)).toEqual([]);
   });
 
   it("removes the answer again with null: not asked", () => {
-    const answered = merged(merged(empty(), { path: "own_plan" }), {
+    const answered = merged(merged(empty(), OWN_PLAN), {
       training: { mobility: { wants: false } },
     });
     expect(ids(answered)).toEqual([]);
@@ -203,7 +209,7 @@ describe("openQuestions", () => {
   });
 
   it("asks the details until stiff areas are named", () => {
-    const wants = merged(merged(empty(), { path: "own_plan" }), {
+    const wants = merged(merged(empty(), OWN_PLAN), {
       training: {
         mobility: {
           wants: true,
@@ -232,7 +238,7 @@ describe("openQuestions", () => {
 
   it("reads the plan back in the details question, every day as 'Jeden Tag'", () => {
     const profile = merged(empty(), {
-      path: "own_plan",
+      ...OWN_PLAN,
       training: {
         mobility: {
           wants: true,

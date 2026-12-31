@@ -88,7 +88,7 @@ Spaltennamen entsprechen exakt den Feldern des Zod-Schemas. Zeitstempel und Kale
 Zwei Schlösser hintereinander:
 
 1. **Server:** Die Nutzerkennung kommt ausschließlich aus dem geprüften Token, nie aus Tool-Argumenten. Jeder Datenbankzugriff läuft in `Database.asUser`: eine Transaktion, in der `arnold.user_id` gesetzt ist.
-2. **Datenbank:** Jede Nutzertabelle hat Row Level Security; die Richtlinie lässt nur Zeilen mit `user_id = arnold.current_user_id()` durch. Der Server verbindet sich als `arnold_app` (kein Superuser, kein `BYPASSRLS`, kein Tabelleneigentümer, kein `DELETE`/`TRUNCATE`/DDL; einzige Ausnahme: `DELETE` auf Messwerte der Uhr und Garmin-Tageswerte, weil ein Widerruf der Einwilligung sie löscht). Ohne gesetzten Nutzer sieht er nichts. Alle Bezüge zwischen Tabellen enthalten `user_id`, ein Satz kann also nie auf das Training eines anderen zeigen. Der Start bricht ab, wenn die Rolle die Richtlinien umgehen könnte (`Database.assertReady`).
+2. **Datenbank:** Jede Nutzertabelle hat Row Level Security; die Richtlinie lässt nur Zeilen mit `user_id = arnold.current_user_id()` durch. Der Server verbindet sich als `arnold_app` (kein Superuser, kein `BYPASSRLS`, kein Tabelleneigentümer, kein `DELETE`/`TRUNCATE`/DDL; einzige Ausnahme: `DELETE` auf Messwerte der Uhr und Garmin-Tageswerte, weil ein Widerruf der Einwilligung sie löscht; Körpergewicht und Gewichtsziele löscht nur die Funktion `arnold.erase_body_data`). Ohne gesetzten Nutzer sieht er nichts. Alle Bezüge zwischen Tabellen enthalten `user_id`, ein Satz kann also nie auf das Training eines anderen zeigen. Der Start bricht ab, wenn die Rolle die Richtlinien umgehen könnte (`Database.assertReady`).
 
 Das Schema `arnold` ist nicht über die Supabase-Data-API erreichbar, und die API-Rollen `anon`/`authenticated` haben keine Rechte darauf. Die Konto-Suche per Login läuft über die Funktion `arnold.resolve_identity` (legt beim ersten Kontakt genau ein Konto an, schreibt `last_seen_at` höchstens stündlich). Belegt durch `tests/db-security.test.ts` und `tests/db-journey.test.ts`.
 
@@ -245,6 +245,15 @@ Karte, Chat und Sprache arbeiten auf demselben Serverzustand; der Text jedes Too
 - Unterbrochene Schritte lassen sich mit derselben `request_id` und der ursprünglichen Revision wiederholen.
 - **Startgewichte** schätzt nur der Server (`src/analytics/start-load.ts`, vorsichtig, mit „≈“), nie das Modell. Das gilt auch für Entwürfe und Neubauten nach der Einrichtung; beim Neubau bleibt zuerst das Gewicht des aktiven Plans (`startLoadFromPlan`, nie für mehr Wiederholungen und nie eine bloße Schätzung), und ein in den letzten 12 Wochen im Wiederholungsbereich bewegtes Gewicht geht der Schätzung vor (`startLoadFromHistory`). Nennt der Nutzer ein Gewicht für eine Muskelgruppe, zieht es die Schätzung der anderen Gruppen zum Teil mit (`otherGroupsFactor`, Faustregel).
 - Schonbereiche sind eine Trainingsvorliebe, keine Diagnose.
+
+#### Mindestalter und Einwilligungen
+
+- **Mindestalter:** steht nur in `src/shared/min-age.ts`. Eine andere Zahl dort ändert Texte, Prüfungen und die Fassung der Bestätigung; alle Nutzer bestätigen vor dem nächsten neuen Plan erneut. Von Hand nachziehen: den Plan-Skill (danach `npx tsx scripts/coaching-knowledge.ts`) und `public/legal/bedingungen.html`; `tests/min-age.test.ts` meldet, was fehlt. Unter 18 reicht die Zahl allein nicht: Trainingsregeln, Abnehmziele und die Zustimmung Minderjähriger vorher klären.
+- **Bestätigung (Pflicht, auch beim eigenen Plan):** Gesundheitshinweis, Mindestalter und Nutzungsbedingungen zusammen, `person.health_notice`. Gespeichert werden Fassung und Zeit. Ändert sich einer der Texte oder die Bedingungen selbst, `EDITION` in `src/shared/health-notice.ts` erhöhen.
+- **Einwilligung für Körperangaben (freiwillig):** `person.body_consent` mit Fassung und Serverzeit. Sie deckt Alter, Geschlecht, Größe, Gewicht samt Einträgen und Gewichtszielen und die Schonbereiche. Erteilen geht nur per Klick in der Karte (`set_body_data_consent`, für das Modell nicht sichtbar), ohne sie lehnt der Server mit `BODY_CONSENT_REQUIRED` den ganzen Aufruf ab. Das gilt nur mit Konten; die Vorschau ohne Anmeldung verlangt nichts.
+- **Widerruf** in den Einstellungen oder im Chat (`revoke_body_data_consent`) löscht die Angaben sofort, auch in `previous_answers`; Plan und Trainings bleiben. Kopien in Quittungen verschwinden nach 30 Tagen.
+- **Ältere Konten** behalten Angaben von vor der Einwilligung; die Einstellungen bitten darum, einzuwilligen oder zu löschen. Neues speichert Arnold erst nach der Einwilligung.
+- Die Einwilligung für Messwerte der Uhr (`health_consents`) ist davon getrennt.
 
 ### Übungskatalog (`src/shared/exercise-starter-catalog.ts`)
 

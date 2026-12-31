@@ -4,6 +4,7 @@
  * answers". The findings of the plan check arrive as lines "code: message";
  * a conflict of the planner as its code and its ways out.
  */
+import { MIN_AGE_YEARS } from "../../shared/min-age.js";
 
 /** Per finding the answer to change; the first match in this order is said. */
 const REFUSAL_DE: readonly (readonly [readonly string[], string])[] = [
@@ -11,7 +12,7 @@ const REFUSAL_DE: readonly (readonly [readonly string[], string])[] = [
     ["warning_sign_active"],
     "Du hast Beschwerden angegeben, die zuerst ärztlich geklärt werden sollten. Bestätige danach die Freigabe in der Einrichtung.",
   ],
-  [["age_below_minimum"], "Arnold plant erst ab 18 Jahren."],
+  [["age_below_minimum"], `Arnold plant erst ab ${MIN_AGE_YEARS} Jahren.`],
   [
     ["race_beyond_half_marathon"],
     "Arnold plant Wettkämpfe bis zum Halbmarathon. Wähle als Laufziel höchstens einen Halbmarathon.",

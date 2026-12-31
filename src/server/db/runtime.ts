@@ -50,9 +50,11 @@ import { logStartWeight } from "../workout/start-weight.js";
 import { recordSetupRunProfile } from "../onboarding/run-profile.js";
 import { restoreSetupProfiles } from "../onboarding/restore-profiles.js";
 import type { StoredDataItem } from "../../shared/account-contract.js";
+import { MIN_AGE_YEARS } from "../../shared/min-age.js";
 import type { Database } from "./database.js";
 import type { PostgresIdentityRepository } from "./identity.js";
 import { PostgresOnboardingRepository } from "./onboarding.js";
+import { forgetRequestReads } from "./request-reads.js";
 import { PostgresArnoldStore } from "./store.js";
 import { selectDailyHealth, type DailyHealthSync } from "../health/sync.js";
 import { readReadinessData } from "../workout/readiness-advice.js";
@@ -215,7 +217,7 @@ export class DatabaseArnoldRuntime {
         key: "setup",
         label: "Einrichtung",
         contains:
-          "Deine Angaben aus der Einrichtung: Ziel, Erfahrung, Trainingstage, Ort und Geräte, dazu die freiwilligen Angaben zur Person wie Alter, Größe, Gewicht, Geschlecht und Körperstellen, die du schonen willst.",
+          "Deine Angaben aus der Einrichtung: Ziel, Erfahrung, Trainingstage, Ort und Geräte, dazu die freiwilligen Angaben zur Person wie Alter, Größe, Gewicht, Geschlecht und Körperstellen, die du schonen willst (nur mit deiner Einwilligung) und wann du eingewilligt hast.",
         count: counts.setup.count,
         oldest_at: iso(counts.setup.oldest),
         newest_at: iso(counts.setup.newest),
@@ -223,9 +225,8 @@ export class DatabaseArnoldRuntime {
       },
       {
         key: "health_notice",
-        label: "Bestätigung des Gesundheitshinweises",
-        contains:
-          "Welche Textversion du wann bestätigt hast und dass du volljährig bist.",
+        label: "Bestätigungen vor dem Plan",
+        contains: `Welche Fassung von Gesundheitshinweis und Nutzungsbedingungen du wann bestätigt hast und dass du mindestens ${MIN_AGE_YEARS} Jahre alt bist.`,
         count: counts.notice.count,
         oldest_at: iso(counts.notice.oldest),
         newest_at: iso(counts.notice.newest),
@@ -489,6 +490,12 @@ export class DatabaseUserRuntime {
       setupFinishAvailable: true,
       recordStartWeight: (weightKg, requestId, context) =>
         logStartWeight(this.service, weightKg, requestId, context),
+      eraseBodyData: async () => {
+        await db.asUser(userId, (c) =>
+          c.query("select arnold.erase_body_data()"),
+        );
+        forgetRequestReads();
+      },
       recordSetupGoals: (goals, sessionId, context) =>
         recordSetupGoals(this.service, goals, sessionId, context),
       recordRunProfile: (run, sessionId, context, changed) =>

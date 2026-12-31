@@ -972,6 +972,7 @@ export function SettingsScreen({
   view,
   onBack,
   onEditProfile,
+  bodyConsentBox,
   watchBox,
   consentBox,
   dataBox,
@@ -979,6 +980,8 @@ export function SettingsScreen({
   view: OnboardingView;
   onBack: () => void;
   onEditProfile: () => void;
+  /** Consent for the voluntary body data. */
+  bodyConsentBox: React.ReactNode;
   /** Contents of the Garmin box (pairing on Arnold's account). */
   watchBox: React.ReactNode;
   /** Consent for the watch's health values. */
@@ -1022,6 +1025,11 @@ export function SettingsScreen({
         <Button color="secondary" variant="soft" block onClick={onEditProfile}>
           Angaben ändern
         </Button>
+      </Box>
+
+      <Box>
+        <h3 className="heading-xs m-0">Körperangaben</h3>
+        {bodyConsentBox}
       </Box>
 
       <Box>

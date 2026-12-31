@@ -5,6 +5,7 @@
  * every answer, so their size is latency; every query is one network round
  * trip in production. A change that breaks a limit must say why.
  */
+import { BODY_CONSENT } from "./helpers/health-notice";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -247,6 +248,11 @@ describe("what one call costs", () => {
     const tz = { timezone: "Europe/Berlin" };
     await within("refused before the setup", "show_arnold_dashboard", {}, true);
     await within("show_arnold_onboarding", "show_arnold_onboarding");
+    const consent = await call("set_body_data_consent", {
+      ...id(),
+      ...BODY_CONSENT,
+    });
+    expect(consent.result.isError).toBeFalsy();
     await within("update_onboarding_profile", "update_onboarding_profile", {
       ...id(),
       profile: PROFILE,

@@ -550,9 +550,9 @@ describe("the plan proposal", () => {
     const chosen = await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: { path: "own_plan" },
+      profile: { path: "own_plan", person: { health_notice: NOTICE } },
     });
-    // Choosing the path is the only answer the own-plan path needs.
+    // Besides the path only the confirmation is asked.
     expect(chosen.state!.session.status).toBe("PROFILE_READY");
     expect(chosen.state!.session.current_step).toBe("own_plan");
     const brief = await service.getBrief(claim);
